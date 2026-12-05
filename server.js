@@ -1,32 +1,21 @@
 const express = require('express');
 const cors = require('cors');
 const { Pool } = require('pg');
+const { createClient } = require('@supabase/supabase-js');
 const path = require('path');
-const fs = require('fs');
 const multer = require('multer');
 const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const STORAGE_BUCKET = 'harmony-tracks';
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Ensure local storage directories exist (ephemeral on Render free tier)
-const uploadsDir = path.join(__dirname, 'uploads', 'tracks');
-const artworkDir = path.join(__dirname, 'uploads', 'artwork');
-[uploadsDir, artworkDir].forEach((dir) => {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-});
-
-// Serve audio and artwork files statically
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-
-// PostgreSQL Database Connection Pool (Render DATABASE_URL or local fallback)
+// PostgreSQL Database Connection Pool (Supabase Session Pooler via DATABASE_URL or local fallback)
 const pool = process.env.DATABASE_URL
   ? new Pool({
       connectionString: process.env.DATABASE_URL,
@@ -39,6 +28,16 @@ const pool = process.env.DATABASE_URL
       password: 'secure_password_123',
       port: 5432,
     });
+
+// Supabase Storage Client (server-side secret key bypasses RLS for backend uploads/deletes)
+if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SECRET_KEY) {
+  console.warn('Warning: SUPABASE_URL or SUPABASE_SECRET_KEY is not set in environment variables.');
+}
+
+const supabase = createClient(
+  process.env.SUPABASE_URL || '',
+  process.env.SUPABASE_SECRET_KEY || ''
+);
 
 // Verify DB Connection on Startup
 pool.connect((err, client, release) => {
@@ -105,39 +104,57 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Save uploaded audio to uploads/tracks and artwork to uploads/artwork
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    if (file.fieldname === 'artwork') {
-      cb(null, artworkDir);
-    } else {
-      cb(null, uploadsDir);
-    }
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
-    cb(null, uniqueName);
-  },
-});
-
+// Store uploaded files in memory so they can be hashed, inspected, and sent to Supabase Storage
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
-// Compute SHA-256 fingerprint of a saved file
-function getFileSha256(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
+function getBufferSha256(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
-// Upload a track (and optional artwork)
+async function uploadToBucket(objectPath, buffer, contentType) {
+  const { error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(objectPath, buffer, {
+      contentType: contentType || 'application/octet-stream',
+      upsert: false,
+    });
+
+  if (error) {
+    throw new Error(`Supabase Storage upload failed (${objectPath}): ${error.message}`);
+  }
+
+  const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(objectPath);
+  return data.publicUrl;
+}
+
+// Extract the object key inside harmony-tracks from a public URL or raw object path
+function extractBucketObjectPath(fileUrlOrPath) {
+  if (!fileUrlOrPath || typeof fileUrlOrPath !== 'string') {
+    return null;
+  }
+
+  // Ignore legacy local /uploads/... paths
+  if (fileUrlOrPath.startsWith('/uploads/')) {
+    return null;
+  }
+
+  const publicPrefix = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+  const idx = fileUrlOrPath.indexOf(publicPrefix);
+  if (idx !== -1) {
+    return decodeURIComponent(fileUrlOrPath.slice(idx + publicPrefix.length).split('?')[0]);
+  }
+
+  if (!fileUrlOrPath.startsWith('http://') && !fileUrlOrPath.startsWith('https://')) {
+    return fileUrlOrPath.replace(/^\/+/, '');
+  }
+
+  return null;
+}
+
+// Upload a track (and optional artwork) to Supabase Storage and index in Postgres
 app.post(
   '/api/tracks',
   upload.fields([
@@ -148,12 +165,12 @@ app.post(
     const audioFile = req.files?.audio?.[0];
     const artworkFile = req.files?.artwork?.[0];
 
-    if (!audioFile) {
+    if (!audioFile || !audioFile.buffer) {
       return res.status(400).json({ error: 'Audio file ("audio") is required.' });
     }
 
     try {
-      const fileHash = await getFileSha256(audioFile.path);
+      const fileHash = getBufferSha256(audioFile.buffer);
 
       const existing = await pool.query(
         'SELECT * FROM tracks WHERE file_hash = $1 LIMIT 1',
@@ -161,10 +178,6 @@ app.post(
       );
 
       if (existing.rows.length > 0) {
-        fs.unlink(audioFile.path, () => {});
-        if (artworkFile) {
-          fs.unlink(artworkFile.path, () => {});
-        }
         return res.status(200).json({
           message: 'Duplicate track detected via SHA-256 hash',
           duplicate: true,
@@ -179,14 +192,14 @@ app.post(
 
       let title = req.body.title?.trim() || cleanedFilename || 'Untitled Track';
       let artist = req.body.artist?.trim() || 'Unknown Artist';
-      const audioPath = `/uploads/tracks/${audioFile.filename}`;
-      let artworkPath = artworkFile ? `/uploads/artwork/${artworkFile.filename}` : null;
+      let artworkBuffer = artworkFile?.buffer || null;
+      let artworkMime = artworkFile?.mimetype || null;
 
       try {
-        const { parseFile, selectCover } = await import('music-metadata');
-        const metadata = await parseFile(audioFile.path, {
+        const { parseBuffer, selectCover } = await import('music-metadata');
+        const metadata = await parseBuffer(audioFile.buffer, {
           mimeType: audioFile.mimetype,
-          skipCovers: Boolean(artworkFile),
+          skipCovers: Boolean(artworkBuffer),
         });
 
         const parsedTitle = metadata.common?.title?.trim();
@@ -195,25 +208,46 @@ app.post(
         title = req.body.title?.trim() || parsedTitle || cleanedFilename || 'Untitled Track';
         artist = req.body.artist?.trim() || parsedArtist || 'Unknown Artist';
 
-        if (!artworkPath) {
+        if (!artworkBuffer) {
           const cover = selectCover(metadata.common?.picture);
           if (cover && cover.data) {
-            const extMap = {
-              'image/jpeg': '.jpg',
-              'image/jpg': '.jpg',
-              'image/png': '.png',
-              'image/webp': '.webp',
-              'image/gif': '.gif',
-            };
-            const ext = extMap[cover.format?.toLowerCase()] || '.jpg';
-            const coverFilename = `${fileHash}${ext}`;
-            const fullCoverPath = path.join(artworkDir, coverFilename);
-            await fs.promises.writeFile(fullCoverPath, cover.data);
-            artworkPath = `/uploads/artwork/${coverFilename}`;
+            artworkBuffer = Buffer.from(cover.data);
+            artworkMime = cover.format || 'image/jpeg';
           }
         }
       } catch (metaErr) {
         console.warn('Metadata extraction skipped:', metaErr.message);
+      }
+
+      const extMap = {
+        'image/jpeg': '.jpg',
+        'image/jpg': '.jpg',
+        'image/png': '.png',
+        'image/webp': '.webp',
+        'image/gif': '.gif',
+      };
+
+      const audioExt = path.extname(audioFile.originalname).toLowerCase() || '.mp3';
+      const uniqueAudioName = `tracks/${Date.now()}-${crypto.randomBytes(6).toString('hex')}${audioExt}`;
+      const audioPublicUrl = await uploadToBucket(
+        uniqueAudioName,
+        audioFile.buffer,
+        audioFile.mimetype
+      );
+
+      let artworkPublicUrl = null;
+      if (artworkBuffer) {
+        const normalizedMime = (artworkMime || 'image/jpeg').toLowerCase();
+        const artExt =
+          extMap[normalizedMime] ||
+          path.extname(artworkFile?.originalname || '').toLowerCase() ||
+          '.jpg';
+        const coverObjectPath = `artwork/${fileHash}${artExt}`;
+        artworkPublicUrl = await uploadToBucket(
+          coverObjectPath,
+          artworkBuffer,
+          normalizedMime
+        );
       }
 
       const insertSql = `
@@ -224,8 +258,8 @@ app.post(
       const { rows } = await pool.query(insertSql, [
         title,
         artist,
-        audioPath,
-        artworkPath,
+        audioPublicUrl,
+        artworkPublicUrl,
         fileHash,
       ]);
 
@@ -255,17 +289,6 @@ app.get('/api/tracks', async (req, res) => {
     });
   }
 });
-
-// Helper to safely resolve local /uploads/... paths inside __dirname/uploads
-function resolveUploadFile(webPath) {
-  if (!webPath || typeof webPath !== 'string' || !webPath.startsWith('/uploads/')) {
-    return null;
-  }
-  const relative = webPath.replace(/^\/uploads\//, '');
-  const fullPath = path.resolve(__dirname, 'uploads', relative);
-  const uploadsRoot = path.resolve(__dirname, 'uploads') + path.sep;
-  return fullPath.startsWith(uploadsRoot) ? fullPath : null;
-}
 
 // Rename a track (update title and/or artist)
 app.patch('/api/tracks/:id', async (req, res) => {
@@ -320,7 +343,7 @@ app.patch('/api/tracks/:id/favorite', async (req, res) => {
   }
 });
 
-// Delete a track from DB and remove local files if no other track references them
+// Delete a track from DB and remove unused files from Supabase Storage
 app.delete('/api/tracks/:id', async (req, res) => {
   const trackId = Number(req.params.id);
   if (!Number.isInteger(trackId) || trackId <= 0) {
@@ -337,19 +360,36 @@ app.delete('/api/tracks/:id', async (req, res) => {
     }
 
     const deleted = delRes.rows[0];
-    const audioDiskPath = resolveUploadFile(deleted.file_path);
-    if (audioDiskPath) {
-      fs.unlink(audioDiskPath, () => {});
+    const objectsToRemove = [];
+
+    const audioObjectPath = extractBucketObjectPath(deleted.file_path);
+    if (audioObjectPath) {
+      const audioStillUsed = await pool.query(
+        'SELECT 1 FROM tracks WHERE file_path = $1 LIMIT 1',
+        [deleted.file_path]
+      );
+      if (audioStillUsed.rows.length === 0) {
+        objectsToRemove.push(audioObjectPath);
+      }
     }
 
-    const artDiskPath = resolveUploadFile(deleted.artwork_path);
-    if (artDiskPath && deleted.artwork_path) {
-      const stillUsed = await pool.query(
+    const artObjectPath = extractBucketObjectPath(deleted.artwork_path);
+    if (artObjectPath && deleted.artwork_path) {
+      const artStillUsed = await pool.query(
         'SELECT 1 FROM tracks WHERE artwork_path = $1 LIMIT 1',
         [deleted.artwork_path]
       );
-      if (stillUsed.rows.length === 0) {
-        fs.unlink(artDiskPath, () => {});
+      if (artStillUsed.rows.length === 0) {
+        objectsToRemove.push(artObjectPath);
+      }
+    }
+
+    if (objectsToRemove.length > 0) {
+      const { error: removeErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .remove(objectsToRemove);
+      if (removeErr) {
+        console.warn('Supabase Storage cleanup warning:', removeErr.message);
       }
     }
 
