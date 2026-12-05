@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harmony</title>
+  <style>
+    :root {
+      --bg: #101216;
+      --sidebar-bg: #15181e;
+      --row-hover: #1b1f27;
+      --row-active: #202632;
+      --line: #242933;
+      --text: #e6e9ef;
+      --muted: #8b93a3;
+      --accent: #5b8def;
+      --ok: #2ea043;
+      --err: #d9485f;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    svg.ic {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    /* Main Layout */
+    .shell {
+      display: flex;
+      height: 100vh;
+      padding-bottom: 84px;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 224px;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--line);
+      border-top-right-radius: 14px;
+      border-bottom-right-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 12px;
+      flex-shrink: 0;
+      overflow: hidden;
+      transition: width 0.22s ease, padding 0.22s ease, opacity 0.18s ease, border-color 0.22s ease;
+    }
+
+    .shell.collapsed .sidebar {
+      width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      opacity: 0;
+      border-right-color: transparent;
+      pointer-events: none;
+    }
+
+    .sidebar-content {
+      width: 198px;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      gap: 18px;
+    }
+
+.nav-section-label {
+      margin: 12px 10px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .playlist-nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .sidebar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px;
+    }
+
+    .app-name {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .db-status {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 6px;
+    }
+
+    .db-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--err);
+    }
+
+    .db-dot.ok {
+      background: var(--ok);
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--row-hover);
+      color: var(--text);
+      border-color: var(--line);
+    }
+
+    .icon-btn.active {
+      color: var(--accent);
+      background: rgba(91, 141, 239, 0.12);
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .nav-item > span:first-child {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .nav-item:hover {
+      background: var(--row-hover);
+      color: var(--text);
+    }
+
+    .nav-item.active {
+      background: var(--row-active);
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .count-tag {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    #repeatBtn {
+      position: relative;
+    }
+
+    .repeat-badge {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      min-width: 13px;
+      height: 13px;
+      padding: 0 3px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 13px;
+      text-align: center;
+      display: none;
+    }
+
+    #repeatBtn.repeat-one .repeat-badge {
+      display: block;
+    }
+
+    .add-btn {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--row-hover);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .add-btn:hover {
+      background: var(--row-active);
+      border-color: #363e4d;
+    }
+
+    /* Main Content Area */
+    .content {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 16px 22px 24px;
+      gap: 16px;
+    }
+.top-bar {
+  display: grid;
+  grid-template-columns: 36px minmax(200px, 360px) 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.reopen-sidebar-btn {
+  display: none;
+  grid-column: 1;
+  justify-self: start;
+}
+
+.shell.collapsed .reopen-sidebar-btn {
+  display: grid;
+}
+
+   .search-wrap{
+  grid-column: 2;
+  position: relative;
+  width: 100%;
+  max-width: none;
+   }
+    .search-wrap svg {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    .search-wrap input {
+      width: 100%;
+      padding: 8px 12px 8px 34px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--sidebar-bg);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .search-wrap input:focus {
+      border-color: var(--accent);
+    }
+
+    .section-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .cols, .track-row {
+      display: grid;
+      grid-template-columns: 36px 40px 1.6fr 1.1fr 64px 36px;
+      align-items: center;
+      padding: 0 10px;
+    }
+
+    .row-actions {
+      position: relative;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .dots-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .dots-btn:hover,
+    .dots-btn.open {
+      background: var(--row-active);
+      color: var(--text);
+      border-color: var(--line);
+    }
+
+    .track-menu {
+      position: fixed;
+      min-width: 176px;
+      background: rgba(21, 24, 30, 0.95);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+      border-radius: 10px;
+      padding: 5px;
+      z-index: 35;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .track-menu.open {
+      display: flex;
+    }
+
+    .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+.menu-item:hover {
+      background: var(--row-hover);
+    }
+
+    .menu-item.danger {
+      color: var(--err);
+    }
+
+   .menu-item.danger:hover {
+      background: rgba(217, 72, 95, 0.14);
+    }
+
+    .menu-sep {
+      height: 1px;
+      background: var(--line);
+      margin: 3px 4px;
+    }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 8px 10px;
+      font-size: 12.5px;
+    }
+
+    .info-key {
+      color: var(--muted);
+    }
+
+    .info-val {
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .playlist-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .playlist-choice {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+
+    .playlist-choice:hover {
+      background: var(--row-hover);
+      border-color: var(--accent);
+    }
+
+    .cols {
+      height: 30px;
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .track-row {
+      height: 48px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .track-row:hover {
+      background: var(--row-hover);
+    }
+
+    .track-row.playing {
+      background: var(--row-active);
+    }
+
+    .track-row.playing .t-title {
+      color: var(--accent);
+    }
+
+    .t-num {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .t-art {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      background: var(--sidebar-bg);
+      border: 1px solid var(--line);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+    }
+
+    .t-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .t-title {
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-right: 12px;
+    }
+
+    .t-artist {
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-right: 12px;
+    }
+
+    .t-dur {
+      font-size: 12px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .empty-msg {
+      padding: 36px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    /* ============================================================
+       TRANSPARENT GLASS PLAYER BAR & FULL-SCREEN EXPANSION
+       ============================================================ */
+    .player-bar {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  height: 70px;
+  border-radius: 20px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 12px 32px rgba(0, 0, 0, 0.35);
+  z-index: 25;
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr;
+  align-items: center;
+  padding: 0 18px;
+  gap: 14px;
+  transition: all 0.28s ease;
+}
+
+.player-bar.fullscreen {
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  height: 100vh;
+  border-radius: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(16, 18, 22, 0.78) 100%
+  );
+  backdrop-filter: blur(36px) saturate(170%);
+  -webkit-backdrop-filter: blur(36px) saturate(170%);
+  border: none;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 36px 24px;
+  gap: 24px;
+}
+
+
+    .now-info {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      cursor: pointer;
+    }
+
+    .player-bar.fullscreen .now-info {
+      flex-direction: column;
+      text-align: center;
+      cursor: default;
+      gap: 16px;
+      max-width: 420px;
+      width: 100%;
+    }
+
+    .now-art {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      flex-shrink: 0;
+      transition: width 0.28s ease, height 0.28s ease, border-radius 0.28s ease;
+    }
+
+    .player-bar.fullscreen .now-art {
+      width: 240px;
+      height: 240px;
+      border-radius: 18px;
+    }
+
+    .now-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .now-meta {
+      min-width: 0;
+    }
+
+    .now-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-bar.fullscreen .now-title {
+      font-size: 20px;
+      white-space: normal;
+    }
+
+    .now-artist {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .player-bar.fullscreen .now-artist {
+      font-size: 14px;
+      margin-top: 2px;
+    }
+
+    .player-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .player-bar.fullscreen .player-center {
+      max-width: 520px;
+      flex-direction: column-reverse;
+      gap: 16px;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .player-bar.fullscreen .controls-row {
+      gap: 20px;
+    }
+
+    .play-main {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: var(--text);
+      color: var(--bg);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .player-bar.fullscreen .play-main {
+      width: 46px;
+      height: 46px;
+    }
+
+    .seek-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 460px;
+    }
+
+    .player-bar.fullscreen .seek-row {
+      max-width: 100%;
+    }
+
+    .time-lbl {
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 32px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.18);
+      outline: none;
+      cursor: pointer;
+      flex: 1;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--text);
+      cursor: pointer;
+    }
+
+    .player-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .player-bar.fullscreen .player-right {
+      justify-content: center;
+      width: 100%;
+      max-width: 240px;
+    }
+    .player-bar.fullscreen #sizeToggleBtn {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+    .vol-slider {
+      max-width: 90px;
+    }
+
+    .player-bar.fullscreen .vol-slider {
+      max-width: 150px;
+    }
+
+    .player-bar.fullscreen #expandBtn {
+      display: none;
+    }
+
+    .modal-bg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+  display: none;
+  place-items: center;
+  padding: 16px;
+  z-index: 40;
+}
+    .modal-bg.open {
+      display: grid;
+    }
+
+   .modal-box {
+  width: min(420px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--sidebar-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+    .modal-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field input {
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .submit-btn {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+.reopen-sidebar-btn {
+  display: none;
+  flex-shrink: 0;
+}
+
+.shell.collapsed .reopen-sidebar-btn {
+  display: grid;
+}
+
+    .form-status {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 16px;
+    }
+
+@media (max-width: 768px) {
+      .shell {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 84px;
+        width: 240px;
+        z-index: 25;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+      }
+
+      .shell:not(.collapsed) .sidebar {
+        transform: translateX(0);
+      }
+
+      .cols, .track-row {
+        grid-template-columns: 28px 36px 1.4fr 1fr 52px 32px;
+        padding: 0 6px;
+        font-size: 12px;
+      }
+
+      .player-bar {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+    }
+
+  </style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-content">
+        <div class="sidebar-top">
+          <span class="app-name">Harmony</span>
+         <button class="icon-btn" id="sidebarToggle" title="Toggle Sidebar">
+  <svg class="ic" viewBox="0 0 24 24">
+    <polyline points="15 3 21 3 21 9"/>
+    <polyline points="9 21 3 21 3 15"/>
+    <line x1="21" y1="3" x2="14" y2="10"/>
+    <line x1="3" y1="21" x2="10" y2="14"/>
+  </svg>
+</button>
+        </div>
+
+        <div class="db-status">
+          <span class="db-dot" id="dbDot"></span>
+          <span id="dbText">Checking DB...</span>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="all">
+            <span>
+              <svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              <span>All Tracks</span>
+            </span>
+            <span class="count-tag" id="allCount">0</span>
+          </button>
+          <button class="nav-item" data-view="recent">
+            <span>
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+              <span>Recently Added</span>
+            </span>
+          </button>
+         <button class="nav-item" data-view="favorites">
+            <span>
+              <svg class="ic" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              <span>Favorites</span>
+            </span>
+            <span class="count-tag" id="favCount">0</span>
+          </button>
+
+          <div class="nav-section-label">Playlists</div>
+          <div class="playlist-nav-list" id="sidebarPlaylists"></div>
+        </nav>
+
+        <button class="add-btn" id="openUpload">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Add Track</span>
+        </button>
+      </div>
+    </aside>
+
+   <main class="content">
+      <div class="top-bar">
+  <button class="icon-btn reopen-sidebar-btn" id="sidebarReopen" title="Open Sidebar">
+    <svg class="ic" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="9" y1="4" x2="9" y2="20" />
+    </svg>
+  </button>
+
+  <div class="search-wrap">
+    <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <input type="text" id="searchInput" placeholder="Search tracks or artists" />
+  </div>
+</div>
+
+      <div>
+        <div class="section-title" id="sectionTitle">All Tracks</div>
+        <div class="cols">
+          <span>#</span>
+          <span></span>
+          <span>Title</span>
+          <span>Artist</span>
+          <span style="text-align:right">Time</span>
+          <span></span>
+        </div>
+        <div id="trackList"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Transparent Glass Player Bar -->
+  <div class="player-bar" id="playerBar">
+    
+    <div class="now-info" id="nowInfo">
+      <div class="now-art" id="nowArt">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <div class="now-meta">
+        <div class="now-title" id="nowTitle">No track selected</div>
+        <div class="now-artist" id="nowArtist">-</div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="controls-row">
+        <button class="icon-btn" id="shuffleBtn" title="Shuffle">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button class="icon-btn" id="prevBtn" title="Previous">
+          <svg class="ic" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+        </button>
+        <button class="play-main" id="playBtn" title="Play / Pause">
+          <svg class="ic" style="fill:currentColor;" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <button class="icon-btn" id="nextBtn" title="Next">
+          <svg class="ic" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+        </button>
+        <button class="icon-btn" id="repeatBtn" title="Repeat">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+      </div>
+
+      <div class="seek-row">
+        <span class="time-lbl" id="curTime">0:00</span>
+        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" />
+        <span class="time-lbl" id="totTime">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-right">
+  <button class="icon-btn" id="muteBtn" title="Mute">
+    <svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+  </button>
+  <input type="range" class="vol-slider" id="volBar" min="0" max="1" step="0.01" value="0.85" />
+  <button class="icon-btn" id="sizeToggleBtn" title="Expand Player">
+    <svg class="ic" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+  </button>
+</div>
+  </div>
+
+  <!-- Track Three-Dot Menu -->
+  <div class="track-menu" id="trackMenu" role="menu"></div>
+
+  <!-- Rename Track Modal -->
+  <div class="modal-bg" id="renameModal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <span>Rename Track</span>
+        <button class="icon-btn" id="closeRename">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="renameForm" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="field">
+          <label>Title</label>
+          <input type="text" id="renameTitle" required />
+        </div>
+        <div class="field">
+          <label>Artist</label>
+          <input type="text" id="renameArtist" />
+        </div>
+        <button type="submit" class="submit-btn">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Track Info Modal -->
+  <div class="modal-bg" id="infoModal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <span>Track Info</span>
+        <button class="icon-btn" id="closeInfo">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="info-grid" id="infoBody"></div>
+    </div>
+  </div>
+
+  <!-- Add to Playlist Modal -->
+  <div class="modal-bg" id="playlistModal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <span>Add to Playlist</span>
+        <button class="icon-btn" id="closePlaylist">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="playlist-list" id="playlistChoices"></div>
+      <form id="newPlaylistForm" style="display:flex;gap:8px;margin-top:4px;">
+        <input type="text" id="newPlaylistName" placeholder="New playlist name..." style="flex:1;padding:8px 10px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:13px;" />
+        <button type="submit" class="submit-btn">Create & Add</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Upload Modal -->
+  <div class="modal-bg" id="uploadModal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <span>Add Track</span>
+        <button class="icon-btn" id="closeUpload">
+          <svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="uploadForm" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="field">
+          <label>Audio File *</label>
+          <input type="file" id="audioFile" accept="audio/*" required />
+        </div>
+        <div class="field">
+          <label>Cover Art (Optional)</label>
+          <input type="file" id="coverFile" accept="image/*" />
+        </div>
+        <div class="field">
+          <label>Title (Optional)</label>
+          <input type="text" id="titleField" placeholder="From audio tags" />
+        </div>
+        <div class="field">
+          <label>Artist (Optional)</label>
+          <input type="text" id="artistField" placeholder="From audio tags" />
+        </div>
+        <div class="form-status" id="formStatus"></div>
+        <button type="submit" class="submit-btn">Upload</button>
+      </form>
+    </div>
+  </div>
+
+  <audio id="audio" preload="metadata"></audio>
+
+<script>
+    const audio = document.getElementById('audio');
+    const shell = document.getElementById('shell');
+    const playerBar = document.getElementById('playerBar');
+    const trackList = document.getElementById('trackList');
+    const searchInput = document.getElementById('searchInput');
+    const playBtn = document.getElementById('playBtn');
+    const seekBar = document.getElementById('seekBar');
+    const curTime = document.getElementById('curTime');
+    const totTime = document.getElementById('totTime');
+    const volBar = document.getElementById('volBar');
+    const muteBtn = document.getElementById('muteBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const repeatBtn = document.getElementById('repeatBtn');
+
+    const trackMenu = document.getElementById('trackMenu');
+    const renameModal = document.getElementById('renameModal');
+    const infoModal = document.getElementById('infoModal');
+    const playlistModal = document.getElementById('playlistModal');
+
+    let tracks = [];
+    let playlists = [];
+    let activePlaylistId = null;
+    let view = 'all';
+    let currentIdx = -1;
+    let shuffle = false;
+    let repeat = 'off'; // off | all | one
+    let playNextQueue = [];
+    let menuTargetIdx = -1;
+    let activeTriggerBtn = null;
+
+    const SVG = {
+      play: `<svg class="ic" style="fill:currentColor;" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+      pause: `<svg class="ic" style="fill:currentColor;" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`,
+      note: `<svg class="ic" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+      volOn: `<svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+      volOff: `<svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+      dots: `<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>`,
+      repeatAll: `<svg class="ic" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`,
+      repeatOne: `<svg class="ic" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><span class="repeat-badge">1</span>`
+    };
+
+    // Single sidebar toggle inside sidebar
+    document.getElementById('sidebarToggle').addEventListener('click', () => {
+      shell.classList.toggle('collapsed');
+    });
+    document.getElementById('sidebarReopen').addEventListener('click', () => {
+      shell.classList.remove('collapsed');
+    });
+
+    // Single toggle to expand player bar to full screen and return to bar
+    const sizeToggleBtn = document.getElementById('sizeToggleBtn');
+
+    function togglePlayerSize() {
+      const isFull = playerBar.classList.toggle('fullscreen');
+      sizeToggleBtn.classList.toggle('active', isFull);
+      sizeToggleBtn.title = isFull ? 'Back to Bar' : 'Expand Player';
+    }
+
+    sizeToggleBtn.addEventListener('click', togglePlayerSize);
+
+    document.getElementById('nowInfo').addEventListener('click', () => {
+      if (!playerBar.classList.contains('fullscreen')) {
+        togglePlayerSize();
+      }
+    });
+
+    function fmt(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s.toString().padStart(2, '0')}`;
+    }
+
+    function audioSrc(t) {
+      return t.audio_url || t.file_path || `/uploads/tracks/${t.filename}`;
+    }
+
+    function coverSrc(t) {
+      return t.cover_url || t.artwork_path || null;
+    }
+
+    function updateCounts() {
+      const allEl = document.getElementById('allCount');
+      const queueEl = document.getElementById('queueCount');
+      const favEl = document.getElementById('favCount');
+
+      if (allEl) allEl.textContent = tracks.length;
+      if (queueEl) queueEl.textContent = tracks.length;
+      if (favEl) favEl.textContent = tracks.filter(t => Boolean(t.is_favorite)).length;
+    }
+
+    async function fetchPlaylists() {
+      try {
+        const res = await fetch('/api/playlists');
+        if (!res.ok) return;
+        const data = await res.json();
+        playlists = Array.isArray(data.playlists) ? data.playlists : [];
+        renderSidebarPlaylists();
+      } catch {
+        // Keep existing sidebar playlists if fetch fails
+      }
+    }
+
+    function renderSidebarPlaylists() {
+      const box = document.getElementById('sidebarPlaylists');
+      if (!box) return;
+
+      if (!playlists.length) {
+        box.innerHTML = `<div class="empty-msg" style="padding:6px 10px;font-size:12px;">No playlists yet</div>`;
+        return;
+      }
+
+      box.innerHTML = playlists.map(pl => {
+        const isActive = view === 'playlist' && String(activePlaylistId) === String(pl.id);
+        const count = (pl.track_ids || []).length;
+        return `
+          <button type="button" class="nav-item ${isActive ? 'active' : ''}" data-playlist-id="${pl.id}">
+            <span>
+              <svg class="ic" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              <span>${pl.name}</span>
+            </span>
+            <span class="count-tag">${count}</span>
+          </button>
+        `;
+      }).join('');
+
+      box.querySelectorAll('.nav-item[data-playlist-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          activePlaylistId = Number(btn.dataset.playlistId);
+          view = 'playlist';
+          const pl = playlists.find(p => Number(p.id) === activePlaylistId);
+          document.getElementById('sectionTitle').textContent = pl ? pl.name : 'Playlist';
+          renderList();
+        });
+      });
+    }
+
+    async function checkDb() {
+      const dot = document.getElementById('dbDot');
+      const txt = document.getElementById('dbText');
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) throw new Error();
+        dot.classList.add('ok');
+        txt.textContent = 'Connected';
+      } catch {
+        dot.classList.remove('ok');
+        txt.textContent = 'Offline';
+      }
+    }
+
+    async function fetchTracks() {
+      try {
+        const activeId = tracks[currentIdx]?.id;
+        const res = await fetch('/api/tracks');
+        if (!res.ok) throw new Error('Failed to load tracks');
+        const data = await res.json();
+        tracks = Array.isArray(data) ? data : (data.tracks || []);
+        currentIdx = activeId !== undefined
+          ? tracks.findIndex(item => String(item.id) === String(activeId))
+          : -1;
+        updateCounts();
+        await fetchPlaylists();
+        renderList();
+      } catch (e) {
+        trackList.innerHTML = `<div class="empty-msg">${e.message}</div>`;
+      }
+    }
+
+    function visibleTracks() {
+      const q = searchInput.value.trim().toLowerCase();
+      let list = [...tracks];
+      if (view === 'recent') list = list.reverse().slice(0, 15);
+      else if (view === 'favorites') list = list.filter(t => Boolean(t.is_favorite));
+      else if (view === 'playlist' && activePlaylistId !== null) {
+        const pl = playlists.find(p => Number(p.id) === Number(activePlaylistId));
+        const ids = new Set((pl?.track_ids || []).map(String));
+        list = list.filter(t => ids.has(String(t.id)));
+      } else if (view === 'queue' && currentIdx >= 0) {
+        list = list.slice(currentIdx);
+      }
+      if (q) {
+        list = list.filter(t =>
+          (t.title || '').toLowerCase().includes(q) ||
+          (t.artist || '').toLowerCase().includes(q)
+        );
+      }
+      return list;
+    }
+
+    function renderList() {
+      const list = visibleTracks();
+      if (!list.length) {
+        trackList.innerHTML = `<div class="empty-msg">No tracks in view.</div>`;
+        return;
+      }
+      const active = tracks[currentIdx];
+      trackList.innerHTML = list.map((t, i) => {
+        const realIdx = tracks.findIndex(item => item.id === t.id);
+        const isPlay = active && active.id === t.id;
+        const cov = coverSrc(t);
+        return `
+          <div class="track-row ${isPlay ? 'playing' : ''}" data-idx="${realIdx}">
+            <div class="t-num">${i + 1}</div>
+            <div class="t-art">${cov ? `<img src="${cov}" alt="" />` : SVG.note}</div>
+            <div class="t-title">${t.title || 'Untitled'}</div>
+            <div class="t-artist">${t.artist || 'Unknown Artist'}</div>
+            <div class="t-dur">${t.duration ? fmt(t.duration) : '--:--'}</div>
+            <div class="row-actions">
+              <button type="button" class="dots-btn" title="More options">${SVG.dots}</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      trackList.querySelectorAll('.track-row').forEach(row => {
+        row.addEventListener('click', () => playAt(Number(row.dataset.idx)));
+        const btn = row.querySelector('.dots-btn');
+        if (btn) {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openTrackMenu(e.currentTarget, Number(row.dataset.idx));
+          });
+        }
+      });
+    }
+
+    function closeTrackMenu() {
+      if (!trackMenu) return;
+      trackMenu.classList.remove('open');
+      if (activeTriggerBtn) activeTriggerBtn.classList.remove('open');
+      activeTriggerBtn = null;
+    }
+
+    function openTrackMenu(btn, realIdx) {
+      if (!trackMenu) return;
+      const t = tracks[realIdx];
+      if (!t) return;
+
+      if (activeTriggerBtn === btn && trackMenu.classList.contains('open')) {
+        closeTrackMenu();
+        return;
+      }
+
+      closeTrackMenu();
+      menuTargetIdx = realIdx;
+      activeTriggerBtn = btn;
+      btn.classList.add('open');
+
+      trackMenu.innerHTML = `
+        <button class="menu-item" data-action="play-next">Play Next</button>
+        <button class="menu-item" data-action="favorite">${t.is_favorite ? 'Remove from Favorites' : 'Add to Favorites'}</button>
+        <button class="menu-item" data-action="playlist">Add to Playlist</button>
+        <div class="menu-sep"></div>
+        <button class="menu-item" data-action="rename">Rename</button>
+        <button class="menu-item" data-action="move-up">Move Up</button>
+        <button class="menu-item" data-action="move-down">Move Down</button>
+        <button class="menu-item" data-action="info">Info</button>
+        <div class="menu-sep"></div>
+        <button class="menu-item danger" data-action="delete">Delete</button>
+      `;
+
+      trackMenu.classList.add('open');
+      const rect = btn.getBoundingClientRect();
+      const menuRect = trackMenu.getBoundingClientRect();
+      const left = Math.min(
+        window.innerWidth - menuRect.width - 12,
+        Math.max(12, rect.right - menuRect.width)
+      );
+      const top = rect.bottom + 6 + menuRect.height > window.innerHeight - 86
+        ? Math.max(12, rect.top - menuRect.height - 6)
+        : rect.bottom + 6;
+
+      trackMenu.style.left = `${left}px`;
+      trackMenu.style.top = `${top}px`;
+    }
+
+    if (trackMenu) {
+      trackMenu.addEventListener('click', async (e) => {
+        const item = e.target.closest('.menu-item');
+        if (!item) return;
+        const action = item.dataset.action;
+        const idx = menuTargetIdx;
+        const t = tracks[idx];
+        closeTrackMenu();
+        if (!t) return;
+
+        if (action === 'play-next') {
+          playNextQueue.unshift(t.id);
+        } else if (action === 'move-up' && idx > 0) {
+          const activeId = tracks[currentIdx]?.id;
+          [tracks[idx - 1], tracks[idx]] = [tracks[idx], tracks[idx - 1]];
+          currentIdx = activeId !== undefined ? tracks.findIndex(x => x.id === activeId) : -1;
+          renderList();
+        } else if (action === 'move-down' && idx < tracks.length - 1) {
+          const activeId = tracks[currentIdx]?.id;
+          [tracks[idx + 1], tracks[idx]] = [tracks[idx], tracks[idx + 1]];
+          currentIdx = activeId !== undefined ? tracks.findIndex(x => x.id === activeId) : -1;
+          renderList();
+        } else if (action === 'info' && infoModal) {
+          document.getElementById('infoBody').innerHTML = `
+            <span class="info-key">Title</span><span class="info-val">${t.title || 'Untitled'}</span>
+            <span class="info-key">Artist</span><span class="info-val">${t.artist || 'Unknown Artist'}</span>
+            <span class="info-key">File</span><span class="info-val">${t.file_path || audioSrc(t)}</span>
+            <span class="info-key">Artwork</span><span class="info-val">${t.artwork_path || 'None'}</span>
+            <span class="info-key">Favorite</span><span class="info-val">${t.is_favorite ? 'Yes' : 'No'}</span>
+            <span class="info-key">ID</span><span class="info-val">${t.id ?? '-'}</span>
+          `;
+          infoModal.classList.add('open');
+        } else if (action === 'favorite') {
+          const res = await fetch(`/api/tracks/${t.id}/favorite`, { method: 'PATCH' });
+          if (res.ok) await fetchTracks();
+        } else if (action === 'playlist') {
+          await openPlaylistModal(t);
+        } else if (action === 'rename' && renameModal) {
+          document.getElementById('renameTitle').value = t.title || '';
+          document.getElementById('renameArtist').value = t.artist || '';
+          renameModal.classList.add('open');
+        } else if (action === 'delete') {
+          const wasPlaying = tracks[currentIdx]?.id === t.id;
+          const res = await fetch(`/api/tracks/${t.id}`, { method: 'DELETE' });
+          if (res.ok) {
+            playNextQueue = playNextQueue.filter(id => String(id) !== String(t.id));
+            if (wasPlaying) {
+              audio.pause();
+              audio.src = '';
+              currentIdx = -1;
+              document.getElementById('nowTitle').textContent = 'No track selected';
+              document.getElementById('nowArtist').textContent = '-';
+              document.getElementById('nowArt').innerHTML = SVG.note;
+              playBtn.innerHTML = SVG.play;
+            }
+            await fetchTracks();
+          }
+        }
+      });
+    }
+
+    const renameForm = document.getElementById('renameForm');
+    if (renameForm) {
+      renameForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const t = tracks[menuTargetIdx];
+        if (!t) return;
+        const title = document.getElementById('renameTitle').value.trim();
+        const artist = document.getElementById('renameArtist').value.trim();
+        const res = await fetch(`/api/tracks/${t.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, artist }),
+        });
+        if (res.ok) {
+          renameModal.classList.remove('open');
+          await fetchTracks();
+          if (tracks[currentIdx]) syncPlayerUI(tracks[currentIdx]);
+        }
+      });
+    }
+
+    async function openPlaylistModal(t) {
+      if (!playlistModal) return;
+      const box = document.getElementById('playlistChoices');
+      box.innerHTML = `<div class="empty-msg" style="padding:14px;">Loading playlists...</div>`;
+      playlistModal.classList.add('open');
+
+      try {
+        const res = await fetch('/api/playlists');
+        const data = await res.json();
+        const list = data.playlists || [];
+
+        box.innerHTML = list.length
+          ? list.map(pl => `
+              <button type="button" class="playlist-choice" data-id="${pl.id}">
+                <span>${pl.name}</span>
+                <span class="count-tag">${(pl.track_ids || []).length}</span>
+              </button>
+            `).join('')
+          : `<div class="empty-msg" style="padding:14px;">No playlists yet. Create one below.</div>`;
+
+        box.querySelectorAll('.playlist-choice').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const r = await fetch(`/api/playlists/${btn.dataset.id}/tracks`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ trackId: t.id }),
+            });
+            if (r.ok) {
+              playlistModal.classList.remove('open');
+              await fetchPlaylists();
+              if (view === 'playlist') renderList();
+            }
+          });
+        });
+      } catch {
+        box.innerHTML = `<div class="empty-msg" style="padding:14px;">Could not load playlists.</div>`;
+      }
+    }
+
+    const newPlaylistForm = document.getElementById('newPlaylistForm');
+    if (newPlaylistForm) {
+      newPlaylistForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const t = tracks[menuTargetIdx];
+        const name = document.getElementById('newPlaylistName').value.trim();
+        if (!name || !t) return;
+        const res = await fetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, trackId: t.id }),
+        });
+        if (res.ok) {
+          document.getElementById('newPlaylistName').value = '';
+          playlistModal.classList.remove('open');
+          await fetchPlaylists();
+          if (view === 'playlist') renderList();
+        }
+      });
+    }
+
+    document.getElementById('closeRename')?.addEventListener('click', () => renameModal?.classList.remove('open'));
+    document.getElementById('closeInfo')?.addEventListener('click', () => infoModal?.classList.remove('open'));
+    document.getElementById('closePlaylist')?.addEventListener('click', () => playlistModal?.classList.remove('open'));
+
+    [renameModal, infoModal, playlistModal].forEach(m => {
+      if (!m) return;
+      m.addEventListener('click', (e) => {
+        if (e.target === m) m.classList.remove('open');
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.track-menu') && !e.target.closest('.dots-btn')) {
+        closeTrackMenu();
+      }
+    });
+
+    function syncPlayerUI(t) {
+      const cov = coverSrc(t);
+      document.getElementById('nowTitle').textContent = t.title || 'Untitled';
+      document.getElementById('nowArtist').textContent = t.artist || 'Unknown Artist';
+      document.getElementById('nowArt').innerHTML = cov ? `<img src="${cov}" alt="" />` : SVG.note;
+      playBtn.innerHTML = audio.paused ? SVG.play : SVG.pause;
+    }
+
+    function playAt(idx) {
+      if (idx < 0 || idx >= tracks.length) return;
+      currentIdx = idx;
+      const t = tracks[currentIdx];
+      audio.src = audioSrc(t);
+      audio.play().then(() => {
+        syncPlayerUI(t);
+        renderList();
+      }).catch(() => {});
+    }
+
+    function togglePlay() {
+      if (currentIdx === -1 && tracks.length) {
+        playAt(0);
+        return;
+      }
+      if (audio.paused) audio.play();
+      else audio.pause();
+    }
+
+    function nextTrack() {
+      if (!tracks.length) return;
+      if (playNextQueue.length) {
+        const nextId = playNextQueue.shift();
+        const found = tracks.findIndex(item => String(item.id) === String(nextId));
+        if (found !== -1) {
+          playAt(found);
+          return;
+        }
+      }
+      if (shuffle && tracks.length > 1) {
+        let n;
+        do { n = Math.floor(Math.random() * tracks.length); } while (n === currentIdx);
+        playAt(n);
+        return;
+      }
+      if (currentIdx + 1 < tracks.length) playAt(currentIdx + 1);
+      else if (repeat === 'all') playAt(0);
+    }
+
+    function prevTrack() {
+      if (!tracks.length) return;
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+        return;
+      }
+      playAt(currentIdx > 0 ? currentIdx - 1 : tracks.length - 1);
+    }
+
+    audio.addEventListener('play', () => {
+      if (tracks[currentIdx]) syncPlayerUI(tracks[currentIdx]);
+    });
+    audio.addEventListener('pause', () => {
+      if (tracks[currentIdx]) syncPlayerUI(tracks[currentIdx]);
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (!audio.duration) return;
+      seekBar.value = (audio.currentTime / audio.duration) * 100;
+      curTime.textContent = fmt(audio.currentTime);
+      totTime.textContent = fmt(audio.duration);
+    });
+    audio.addEventListener('ended', () => {
+      if (repeat === 'one') {
+        audio.currentTime = 0;
+        audio.play();
+      } else {
+        nextTrack();
+      }
+    });
+
+    function syncRepeatUI() {
+      const isActive = repeat !== 'off';
+      repeatBtn.classList.toggle('active', isActive);
+      repeatBtn.classList.toggle('repeat-one', repeat === 'one');
+      repeatBtn.innerHTML = repeat === 'one' ? SVG.repeatOne : SVG.repeatAll;
+
+      const labels = {
+        off: 'Repeat: Off',
+        all: 'Repeat: All',
+        one: 'Repeat: One'
+      };
+      repeatBtn.title = labels[repeat] || 'Repeat: Off';
+    }
+
+    playBtn.addEventListener('click', togglePlay);
+    document.getElementById('nextBtn').addEventListener('click', nextTrack);
+    document.getElementById('prevBtn').addEventListener('click', prevTrack);
+
+    shuffleBtn.addEventListener('click', () => {
+      shuffle = !shuffle;
+      shuffleBtn.classList.toggle('active', shuffle);
+    });
+
+    repeatBtn.addEventListener('click', () => {
+      const order = ['off', 'all', 'one'];
+      repeat = order[(order.indexOf(repeat) + 1) % order.length];
+      syncRepeatUI();
+    });
+
+    seekBar.addEventListener('input', () => {
+      if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration;
+    });
+
+    volBar.addEventListener('input', () => {
+      audio.volume = volBar.value;
+      audio.muted = audio.volume === 0;
+      muteBtn.innerHTML = audio.muted ? SVG.volOff : SVG.volOn;
+    });
+
+    muteBtn.addEventListener('click', () => {
+      audio.muted = !audio.muted;
+      muteBtn.innerHTML = audio.muted ? SVG.volOff : SVG.volOn;
+    });
+
+    document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activePlaylistId = null;
+        view = btn.dataset.view;
+        const titles = {
+          all: 'All Tracks',
+          recent: 'Recently Added',
+          favorites: 'Favorites',
+          queue: 'Queue'
+        };
+        document.getElementById('sectionTitle').textContent = titles[view] || 'All Tracks';
+        renderList();
+      });
+    });
+
+    searchInput.addEventListener('input', renderList);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeTrackMenu();
+        if (playerBar.classList.contains('fullscreen')) {
+          togglePlayerSize();
+        }
+      }
+    });
+
+    // Upload Modal
+    const modal = document.getElementById('uploadModal');
+    const statusEl = document.getElementById('formStatus');
+    document.getElementById('openUpload').addEventListener('click', () => {
+      statusEl.textContent = '';
+      modal.classList.add('open');
+    });
+    document.getElementById('closeUpload').addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('open');
+    });
+
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = document.getElementById('audioFile').files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('audio', file);
+      const cov = document.getElementById('coverFile').files[0];
+      if (cov) fd.append('cover', cov);
+      const title = document.getElementById('titleField').value.trim();
+      const artist = document.getElementById('artistField').value.trim();
+      if (title) fd.append('title', title);
+      if (artist) fd.append('artist', artist);
+
+      statusEl.textContent = 'Uploading...';
+      try {
+        const res = await fetch('/api/tracks', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        document.getElementById('uploadForm').reset();
+        modal.classList.remove('open');
+        await fetchTracks();
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
+    });
+
+    audio.volume = 0.85;
+    syncRepeatUI();
+    checkDb();
+    fetchTracks();
+    fetchPlaylists();
+  </script>
+</body>
+</html>

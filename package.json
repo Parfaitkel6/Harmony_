@@ -1,0 +1,23 @@
+{
+  "name": "harmony-retake",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "start": "node server.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "minio": "^7.1.3",
+    "multer": "^2.5.0",
+    "music-metadata": "^12.8.1",
+    "pg": "^8.23.1"
+  }
+}

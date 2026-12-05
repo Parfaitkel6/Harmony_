@@ -1,0 +1,445 @@
+const express = require('express');
+const cors = require('cors');
+const { Pool } = require('pg');
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+const crypto = require('crypto');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Ensure local storage directories exist (ephemeral on Render free tier)
+const uploadsDir = path.join(__dirname, 'uploads', 'tracks');
+const artworkDir = path.join(__dirname, 'uploads', 'artwork');
+[uploadsDir, artworkDir].forEach((dir) => {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+});
+
+// Serve audio and artwork files statically
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// PostgreSQL Database Connection Pool (Render DATABASE_URL or local fallback)
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    })
+  : new Pool({
+      user: 'music_admin',
+      host: 'localhost',
+      database: 'music_db',
+      password: 'secure_password_123',
+      port: 5432,
+    });
+
+// Verify DB Connection on Startup
+pool.connect((err, client, release) => {
+  if (err) {
+    console.error('Database connection error:', err.stack);
+  } else {
+    console.log('Successfully connected to PostgreSQL database');
+    release();
+  }
+});
+
+async function initDatabaseSchema() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS tracks (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        artist VARCHAR(255) NOT NULL DEFAULT 'Unknown Artist',
+        file_path TEXT NOT NULL,
+        artwork_path TEXT,
+        file_hash VARCHAR(64) UNIQUE,
+        is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await pool.query(`
+      ALTER TABLE tracks
+      ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT FALSE;
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS playlists (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL UNIQUE,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS playlist_tracks (
+        playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (playlist_id, track_id)
+      );
+    `);
+
+    console.log('Database schema ready (tracks, playlists, playlist_tracks)');
+  } catch (err) {
+    console.error('Schema initialization error:', err.message);
+  }
+}
+
+initDatabaseSchema();
+
+// Health check endpoint
+app.get('/api/health', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT NOW()');
+    res.json({ status: 'healthy', databaseTime: result.rows[0].now });
+  } catch (err) {
+    res.status(500).json({ status: 'unhealthy', error: err.message });
+  }
+});
+
+// Save uploaded audio to uploads/tracks and artwork to uploads/artwork
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    if (file.fieldname === 'artwork') {
+      cb(null, artworkDir);
+    } else {
+      cb(null, uploadsDir);
+    }
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+    cb(null, uniqueName);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+// Compute SHA-256 fingerprint of a saved file
+function getFileSha256(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+// Upload a track (and optional artwork)
+app.post(
+  '/api/tracks',
+  upload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'artwork', maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const audioFile = req.files?.audio?.[0];
+    const artworkFile = req.files?.artwork?.[0];
+
+    if (!audioFile) {
+      return res.status(400).json({ error: 'Audio file ("audio") is required.' });
+    }
+
+    try {
+      const fileHash = await getFileSha256(audioFile.path);
+
+      const existing = await pool.query(
+        'SELECT * FROM tracks WHERE file_hash = $1 LIMIT 1',
+        [fileHash]
+      );
+
+      if (existing.rows.length > 0) {
+        fs.unlink(audioFile.path, () => {});
+        if (artworkFile) {
+          fs.unlink(artworkFile.path, () => {});
+        }
+        return res.status(200).json({
+          message: 'Duplicate track detected via SHA-256 hash',
+          duplicate: true,
+          track: existing.rows[0],
+        });
+      }
+
+      const cleanedFilename = path
+        .parse(audioFile.originalname)
+        .name.replace(/[_-]+/g, ' ')
+        .trim();
+
+      let title = req.body.title?.trim() || cleanedFilename || 'Untitled Track';
+      let artist = req.body.artist?.trim() || 'Unknown Artist';
+      const audioPath = `/uploads/tracks/${audioFile.filename}`;
+      let artworkPath = artworkFile ? `/uploads/artwork/${artworkFile.filename}` : null;
+
+      try {
+        const { parseFile, selectCover } = await import('music-metadata');
+        const metadata = await parseFile(audioFile.path, {
+          mimeType: audioFile.mimetype,
+          skipCovers: Boolean(artworkFile),
+        });
+
+        const parsedTitle = metadata.common?.title?.trim();
+        const parsedArtist = metadata.common?.artist?.trim();
+
+        title = req.body.title?.trim() || parsedTitle || cleanedFilename || 'Untitled Track';
+        artist = req.body.artist?.trim() || parsedArtist || 'Unknown Artist';
+
+        if (!artworkPath) {
+          const cover = selectCover(metadata.common?.picture);
+          if (cover && cover.data) {
+            const extMap = {
+              'image/jpeg': '.jpg',
+              'image/jpg': '.jpg',
+              'image/png': '.png',
+              'image/webp': '.webp',
+              'image/gif': '.gif',
+            };
+            const ext = extMap[cover.format?.toLowerCase()] || '.jpg';
+            const coverFilename = `${fileHash}${ext}`;
+            const fullCoverPath = path.join(artworkDir, coverFilename);
+            await fs.promises.writeFile(fullCoverPath, cover.data);
+            artworkPath = `/uploads/artwork/${coverFilename}`;
+          }
+        }
+      } catch (metaErr) {
+        console.warn('Metadata extraction skipped:', metaErr.message);
+      }
+
+      const insertSql = `
+        INSERT INTO tracks (title, artist, file_path, artwork_path, file_hash)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *
+      `;
+      const { rows } = await pool.query(insertSql, [
+        title,
+        artist,
+        audioPath,
+        artworkPath,
+        fileHash,
+      ]);
+
+      return res.status(201).json({
+        message: 'Track uploaded and indexed',
+        duplicate: false,
+        track: rows[0],
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: 'Track upload failed',
+        details: err.message,
+      });
+    }
+  }
+);
+
+// Get all tracks
+app.get('/api/tracks', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM tracks ORDER BY id DESC');
+    return res.json({ tracks: rows });
+  } catch (err) {
+    return res.status(500).json({
+      error: 'Failed to load tracks',
+      details: err.message,
+    });
+  }
+});
+
+// Helper to safely resolve local /uploads/... paths inside __dirname/uploads
+function resolveUploadFile(webPath) {
+  if (!webPath || typeof webPath !== 'string' || !webPath.startsWith('/uploads/')) {
+    return null;
+  }
+  const relative = webPath.replace(/^\/uploads\//, '');
+  const fullPath = path.resolve(__dirname, 'uploads', relative);
+  const uploadsRoot = path.resolve(__dirname, 'uploads') + path.sep;
+  return fullPath.startsWith(uploadsRoot) ? fullPath : null;
+}
+
+// Rename a track (update title and/or artist)
+app.patch('/api/tracks/:id', async (req, res) => {
+  const trackId = Number(req.params.id);
+  if (!Number.isInteger(trackId) || trackId <= 0) {
+    return res.status(400).json({ error: 'Invalid track ID' });
+  }
+
+  try {
+    const existingRes = await pool.query('SELECT * FROM tracks WHERE id = $1', [trackId]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Track not found' });
+    }
+
+    const current = existingRes.rows[0];
+    const title = req.body.title !== undefined ? String(req.body.title).trim() : current.title;
+    const artist = req.body.artist !== undefined ? String(req.body.artist).trim() : current.artist;
+
+    if (!title) {
+      return res.status(400).json({ error: 'Title cannot be empty' });
+    }
+
+    const { rows } = await pool.query(
+      'UPDATE tracks SET title = $1, artist = $2 WHERE id = $3 RETURNING *',
+      [title, artist || 'Unknown Artist', trackId]
+    );
+
+    return res.json({ track: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to rename track', details: err.message });
+  }
+});
+
+// Toggle favorite status on a track
+app.patch('/api/tracks/:id/favorite', async (req, res) => {
+  const trackId = Number(req.params.id);
+  if (!Number.isInteger(trackId) || trackId <= 0) {
+    return res.status(400).json({ error: 'Invalid track ID' });
+  }
+
+  try {
+    const { rows } = await pool.query(
+      'UPDATE tracks SET is_favorite = NOT COALESCE(is_favorite, FALSE) WHERE id = $1 RETURNING *',
+      [trackId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Track not found' });
+    }
+    return res.json({ track: rows[0] });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to toggle favorite', details: err.message });
+  }
+});
+
+// Delete a track from DB and remove local files if no other track references them
+app.delete('/api/tracks/:id', async (req, res) => {
+  const trackId = Number(req.params.id);
+  if (!Number.isInteger(trackId) || trackId <= 0) {
+    return res.status(400).json({ error: 'Invalid track ID' });
+  }
+
+  try {
+    const delRes = await pool.query(
+      'DELETE FROM tracks WHERE id = $1 RETURNING *',
+      [trackId]
+    );
+    if (delRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Track not found' });
+    }
+
+    const deleted = delRes.rows[0];
+    const audioDiskPath = resolveUploadFile(deleted.file_path);
+    if (audioDiskPath) {
+      fs.unlink(audioDiskPath, () => {});
+    }
+
+    const artDiskPath = resolveUploadFile(deleted.artwork_path);
+    if (artDiskPath && deleted.artwork_path) {
+      const stillUsed = await pool.query(
+        'SELECT 1 FROM tracks WHERE artwork_path = $1 LIMIT 1',
+        [deleted.artwork_path]
+      );
+      if (stillUsed.rows.length === 0) {
+        fs.unlink(artDiskPath, () => {});
+      }
+    }
+
+    return res.json({ deleted: true, track: deleted });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete track', details: err.message });
+  }
+});
+
+// Get all playlists with their ordered track IDs
+app.get('/api/playlists', async (req, res) => {
+  try {
+    const plRes = await pool.query('SELECT * FROM playlists ORDER BY id ASC');
+    const ptRes = await pool.query(
+      'SELECT playlist_id, track_id, position FROM playlist_tracks ORDER BY position ASC, track_id ASC'
+    );
+
+    const map = new Map();
+    for (const row of ptRes.rows) {
+      if (!map.has(row.playlist_id)) map.set(row.playlist_id, []);
+      map.get(row.playlist_id).push(row.track_id);
+    }
+
+    const playlists = plRes.rows.map((p) => ({
+      ...p,
+      track_ids: map.get(p.id) || [],
+    }));
+
+    return res.json({ playlists });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load playlists', details: err.message });
+  }
+});
+
+// Create a playlist (and optionally add an initial trackId)
+app.post('/api/playlists', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const initialTrackId = req.body.trackId ? Number(req.body.trackId) : null;
+
+  if (!name) {
+    return res.status(400).json({ error: 'Playlist name is required' });
+  }
+
+  try {
+    const plRes = await pool.query(
+      `INSERT INTO playlists (name)
+       VALUES ($1)
+       ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+       RETURNING *`,
+      [name]
+    );
+    const playlist = plRes.rows[0];
+
+    if (Number.isInteger(initialTrackId) && initialTrackId > 0) {
+      await pool.query(
+        `INSERT INTO playlist_tracks (playlist_id, track_id, position)
+         VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_tracks WHERE playlist_id = $1), 0))
+         ON CONFLICT (playlist_id, track_id) DO NOTHING`,
+        [playlist.id, initialTrackId]
+      );
+    }
+
+    return res.status(201).json({ playlist });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to create playlist', details: err.message });
+  }
+});
+
+// Add a track to an existing playlist
+app.post('/api/playlists/:id/tracks', async (req, res) => {
+  const playlistId = Number(req.params.id);
+  const trackId = Number(req.body.trackId);
+
+  if (!Number.isInteger(playlistId) || playlistId <= 0 || !Number.isInteger(trackId) || trackId <= 0) {
+    return res.status(400).json({ error: 'Valid playlist ID and track ID are required' });
+  }
+
+  try {
+    await pool.query(
+      `INSERT INTO playlist_tracks (playlist_id, track_id, position)
+       VALUES ($1, $2, COALESCE((SELECT MAX(position) + 1 FROM playlist_tracks WHERE playlist_id = $1), 0))
+       ON CONFLICT (playlist_id, track_id) DO NOTHING`,
+      [playlistId, trackId]
+    );
+    return res.status(201).json({ added: true, playlistId, trackId });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to add track to playlist', details: err.message });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Harmony backend server running on port ${PORT}`);
+});
