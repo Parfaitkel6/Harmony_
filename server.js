@@ -8,7 +8,7 @@ const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const STORAGE_BUCKET = 'harmony-tracks';
+const STORAGE_BUCKET = 'harmony_';
 
 // Middleware
 app.use(cors());
