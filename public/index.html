@@ -1953,26 +1953,40 @@
     });
 
     const uploadModal = document.getElementById('uploadModal');
-    document.getElementById('openUpload').addEventListener('click', () => uploadModal.classList.add('open'));
+    const statusEl = document.getElementById('formStatus');
+    document.getElementById('openUpload').addEventListener('click', () => {
+      statusEl.textContent = '';
+      uploadModal.classList.add('open');
+    });
     document.getElementById('closeUpload').addEventListener('click', () => uploadModal.classList.remove('open'));
-    document.getElementById('uploadForm').addEventListener('submit', (e) => {
+    uploadModal.addEventListener('click', (e) => {
+      if (e.target === uploadModal) uploadModal.classList.remove('open');
+    });
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const file = document.getElementById('audioFile').files[0];
       if (!file) return;
+      const fd = new FormData();
+      fd.append('audio', file);
       const cov = document.getElementById('coverFile').files[0];
-      tracks.push({
-        id: Date.now(),
-        title: document.getElementById('titleField').value.trim() || file.name.replace(/\.[^.]+$/, ''),
-        artist: document.getElementById('artistField').value.trim() || 'Local File',
-        audio_url: URL.createObjectURL(file),
-        cover_url: cov ? URL.createObjectURL(cov) : null,
-        duration: 0,
-        is_favorite: false
-      });
-      updateCounts();
-      renderList();
-      document.getElementById('uploadForm').reset();
-      uploadModal.classList.remove('open');
+      if (cov) fd.append('cover', cov);
+      const title = document.getElementById('titleField').value.trim();
+      const artist = document.getElementById('artistField').value.trim();
+      if (title) fd.append('title', title);
+      if (artist) fd.append('artist', artist);
+
+      statusEl.textContent = 'Uploading...';
+      try {
+        const res = await fetch('/api/tracks', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        document.getElementById('uploadForm').reset();
+        statusEl.textContent = '';
+        uploadModal.classList.remove('open');
+        await initLibrary();
+      } catch (err) {
+        statusEl.textContent = err.message || 'Upload failed';
+      }
     });
 
     async function initLibrary() {
