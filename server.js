@@ -155,20 +155,23 @@ function extractBucketObjectPath(fileUrlOrPath) {
   return null;
 }
 
-// Upload a track (and optional artwork) to Supabase Storage and index in Postgres
+// Upload a track (and optional cover/artwork) to Supabase Storage and index in Postgres
 app.post(
   '/api/tracks',
   upload.fields([
     { name: 'audio', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
     { name: 'artwork', maxCount: 1 },
   ]),
   async (req, res) => {
     const audioFile = req.files?.audio?.[0];
-    const artworkFile = req.files?.artwork?.[0];
+    const coverUpload = req.files?.cover?.[0] || req.files?.artwork?.[0];
 
     if (!audioFile || !audioFile.buffer) {
       return res.status(400).json({ error: 'Audio file ("audio") is required.' });
     }
+
+    const uploadedObjects = [];
 
     try {
       const fileHash = getBufferSha256(audioFile.buffer);
@@ -193,8 +196,8 @@ app.post(
 
       let title = req.body.title?.trim() || cleanedFilename || 'Untitled Track';
       let artist = req.body.artist?.trim() || 'Unknown Artist';
-      let artworkBuffer = artworkFile?.buffer || null;
-      let artworkMime = artworkFile?.mimetype || null;
+      let artworkBuffer = coverUpload?.buffer || null;
+      let artworkMime = coverUpload?.mimetype || null;
 
       try {
         const { parseBuffer, selectCover } = await import('music-metadata');
@@ -235,13 +238,14 @@ app.post(
         audioFile.buffer,
         audioFile.mimetype
       );
+      uploadedObjects.push(uniqueAudioName);
 
       let artworkPublicUrl = null;
       if (artworkBuffer) {
         const normalizedMime = (artworkMime || 'image/jpeg').toLowerCase();
         const artExt =
           extMap[normalizedMime] ||
-          path.extname(artworkFile?.originalname || '').toLowerCase() ||
+          path.extname(coverUpload?.originalname || '').toLowerCase() ||
           '.jpg';
         const coverObjectPath = `artwork/${fileHash}${artExt}`;
         artworkPublicUrl = await uploadToBucket(
@@ -249,6 +253,7 @@ app.post(
           artworkBuffer,
           normalizedMime
         );
+        uploadedObjects.push(coverObjectPath);
       }
 
       const insertSql = `
@@ -270,6 +275,14 @@ app.post(
         track: rows[0],
       });
     } catch (err) {
+      if (uploadedObjects.length > 0) {
+        await supabase.storage
+          .from(STORAGE_BUCKET)
+          .remove(uploadedObjects)
+          .catch((cleanupErr) => {
+            console.warn('Orphan cleanup warning:', cleanupErr.message);
+          });
+      }
       return res.status(500).json({
         error: 'Track upload failed',
         details: err.message,
@@ -277,7 +290,6 @@ app.post(
     }
   }
 );
-
 // Get all tracks
 app.get('/api/tracks', async (req, res) => {
   try {

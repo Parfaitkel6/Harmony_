@@ -1068,24 +1068,111 @@
       trackMenu.style.left = `${Math.max(12, Math.min(window.innerWidth - 196, r.right - 176))}px`;
       trackMenu.style.top = `${Math.min(window.innerHeight - 240, r.bottom + 4)}px`;
     }
-
-    trackMenu.addEventListener('click', (e) => {
+trackMenu.addEventListener('click', async (e) => {
       const item = e.target.closest('.menu-item'); if (!item) return;
       const action = item.dataset.action, idx = menuTargetIdx, t = tracks[idx]; closeTrackMenu(); if (!t) return;
-      if (action === 'play-next') playNextQueue.unshift(t.id);
-      else if (action === 'info') { document.getElementById('infoBody').innerHTML = `<span class="info-key">Title</span><span class="info-val">${esc(t.title || 'Untitled')}</span><span class="info-key">Artist</span><span class="info-val">${esc(t.artist || 'Unknown Artist')}</span><span class="info-key">Favorite</span><span class="info-val">${t.is_favorite ? 'Yes' : 'No'}</span>`; infoModal.classList.add('open'); }
-      else if (action === 'favorite') { t.is_favorite = !t.is_favorite; updateCounts(); renderList(); if (tracks[currentIdx]?.id === t.id) syncPlayerUI(t); }
-      else if (action === 'playlist') {
+
+      if (action === 'play-next') {
+        playNextQueue.unshift(t.id);
+      } else if (action === 'info') {
+        document.getElementById('infoBody').innerHTML = `<span class="info-key">Title</span><span class="info-val">${esc(t.title || 'Untitled')}</span><span class="info-key">Artist</span><span class="info-val">${esc(t.artist || 'Unknown Artist')}</span><span class="info-key">Favorite</span><span class="info-val">${t.is_favorite ? 'Yes' : 'No'}</span>`;
+        infoModal.classList.add('open');
+      } else if (action === 'favorite') {
+        try {
+          const res = await fetch(`/api/tracks/${t.id}/favorite`, { method: 'PATCH' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to update favorite');
+          tracks[idx] = data.track;
+          updateCounts(); renderList();
+          if (tracks[currentIdx]?.id === t.id) syncPlayerUI(data.track);
+        } catch (err) {
+          alert(err.message || 'Could not update favorite');
+        }
+      } else if (action === 'playlist') {
         const box = document.getElementById('playlistChoices');
         box.innerHTML = playlists.length ? playlists.map(pl => `<button type="button" class="playlist-choice" data-id="${esc(pl.id)}"><span>${esc(pl.name)}</span><span class="count-tag">${(pl.track_ids || []).length}</span></button>`).join('') : `<div class="empty-msg" style="padding:14px;">No playlists yet.</div>`;
-        box.querySelectorAll('.playlist-choice').forEach(btn => btn.addEventListener('click', () => { const pl = playlists.find(p => String(p.id) === String(btn.dataset.id)); if (pl && !pl.track_ids.includes(t.id)) pl.track_ids.push(t.id); playlistModal.classList.remove('open'); updateCounts(); }));
+        box.querySelectorAll('.playlist-choice').forEach(btn => btn.addEventListener('click', async () => {
+          const playlistId = Number(btn.dataset.id);
+          try {
+            const res = await fetch(`/api/playlists/${playlistId}/tracks`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ trackId: t.id })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to add to playlist');
+            const pl = playlists.find(p => Number(p.id) === playlistId);
+            if (pl && !pl.track_ids.includes(t.id)) pl.track_ids.push(t.id);
+            playlistModal.classList.remove('open');
+            updateCounts();
+          } catch (err) {
+            alert(err.message || 'Could not add track to playlist');
+          }
+        }));
         playlistModal.classList.add('open');
-      } else if (action === 'rename') { document.getElementById('renameTitle').value = t.title || ''; document.getElementById('renameArtist').value = t.artist || ''; renameModal.classList.add('open'); }
-      else if (action === 'delete') { tracks.splice(idx, 1); playlists.forEach(pl => { pl.track_ids = (pl.track_ids || []).filter(id => id !== t.id); }); if (currentIdx === idx) { audio.pause(); audio.removeAttribute('src'); currentIdx = -1; playBtn.innerHTML = SVG.play; } else if (idx < currentIdx) currentIdx -= 1; updateCounts(); renderList(); }
+      } else if (action === 'rename') {
+        document.getElementById('renameTitle').value = t.title || '';
+        document.getElementById('renameArtist').value = t.artist || '';
+        renameModal.classList.add('open');
+      } else if (action === 'delete') {
+        try {
+          const res = await fetch(`/api/tracks/${t.id}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to delete track');
+          tracks.splice(idx, 1);
+          playlists.forEach(pl => { pl.track_ids = (pl.track_ids || []).filter(id => id !== t.id); });
+          if (currentIdx === idx) { audio.pause(); audio.removeAttribute('src'); currentIdx = -1; playBtn.innerHTML = SVG.play; }
+          else if (idx < currentIdx) currentIdx -= 1;
+          updateCounts(); renderList();
+        } catch (err) {
+          alert(err.message || 'Could not delete track');
+        }
+      }
     });
 
-    document.getElementById('renameForm').addEventListener('submit', (e) => { e.preventDefault(); const t = tracks[menuTargetIdx]; if (!t) return; t.title = document.getElementById('renameTitle').value.trim() || t.title; t.artist = document.getElementById('renameArtist').value.trim() || 'Unknown Artist'; renameModal.classList.remove('open'); renderList(); if (tracks[currentIdx]?.id === t.id) syncPlayerUI(t); });
-    document.getElementById('newPlaylistForm').addEventListener('submit', (e) => { e.preventDefault(); const t = tracks[menuTargetIdx], name = document.getElementById('newPlaylistName').value.trim(); if (!name) return; playlists.push({ id: Date.now(), name, track_ids: t ? [t.id] : [] }); document.getElementById('newPlaylistName').value = ''; playlistModal.classList.remove('open'); updateCounts(); });
+    document.getElementById('renameForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = tracks[menuTargetIdx]; if (!t) return;
+      const newTitle = document.getElementById('renameTitle').value.trim();
+      const newArtist = document.getElementById('renameArtist').value.trim() || 'Unknown Artist';
+      if (!newTitle) return;
+      try {
+        const res = await fetch(`/api/tracks/${t.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: newTitle, artist: newArtist })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Rename failed');
+        tracks[menuTargetIdx] = data.track;
+        renameModal.classList.remove('open');
+        renderList();
+        if (tracks[currentIdx]?.id === t.id) syncPlayerUI(data.track);
+      } catch (err) {
+        alert(err.message || 'Could not rename track');
+      }
+    });
+
+    document.getElementById('newPlaylistForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const t = tracks[menuTargetIdx];
+      const name = document.getElementById('newPlaylistName').value.trim();
+      if (!name) return;
+      try {
+        const res = await fetch('/api/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, trackId: t ? t.id : null })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not create playlist');
+        document.getElementById('newPlaylistName').value = '';
+        playlistModal.classList.remove('open');
+        await initLibrary();
+      } catch (err) {
+        alert(err.message || 'Could not create playlist');
+      }
+    });
     document.getElementById('closeRename').addEventListener('click', () => renameModal.classList.remove('open'));
     document.getElementById('closeInfo').addEventListener('click', () => infoModal.classList.remove('open'));
     document.getElementById('closePlaylist').addEventListener('click', () => playlistModal.classList.remove('open'));
@@ -1158,7 +1245,19 @@
     document.getElementById('prevBtn').addEventListener('click', prevTrack);
     shuffleBtn.addEventListener('click', () => { shuffle = !shuffle; shuffleBtn.classList.toggle('active', shuffle); });
     repeatBtn.addEventListener('click', () => { const order = ['off', 'all', 'one']; repeat = order[(order.indexOf(repeat) + 1) % order.length]; repeatBtn.classList.toggle('active', repeat !== 'off'); repeatBtn.classList.toggle('repeat-one', repeat === 'one'); repeatBtn.innerHTML = repeat === 'one' ? SVG.repeatOne : SVG.repeatAll; });
-    nowFavBtn.addEventListener('click', (e) => { e.stopPropagation(); const t = tracks[currentIdx]; if (!t) return; t.is_favorite = !t.is_favorite; updateCounts(); renderList(); syncPlayerUI(t); });
+    nowFavBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const t = tracks[currentIdx]; if (!t) return;
+      try {
+        const res = await fetch(`/api/tracks/${t.id}/favorite`, { method: 'PATCH' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update favorite');
+        tracks[currentIdx] = data.track;
+        updateCounts(); renderList(); syncPlayerUI(data.track);
+      } catch (err) {
+        alert(err.message || 'Could not update favorite');
+      }
+    });
     pillWaveformCanvas.addEventListener('pointerdown', (e) => { const rect = pillWaveformCanvas.getBoundingClientRect(); if (rect.width && audio.duration) audio.currentTime = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) * audio.duration; });
     seekBar.addEventListener('input', () => { if (audio.duration) audio.currentTime = (seekBar.value / 100) * audio.duration; });
     volBar.addEventListener('input', () => { audio.volume = Number(volBar.value); audio.muted = audio.volume === 0; muteBtn.innerHTML = audio.muted ? SVG.volOff : SVG.volOn; });
@@ -1184,18 +1283,70 @@
     document.getElementById('openUpload').addEventListener('click', () => { statusEl.textContent = ''; applySettings(); uploadModal.classList.add('open'); });
     document.getElementById('closeUpload').addEventListener('click', () => uploadModal.classList.remove('open'));
     uploadModal.addEventListener('click', (e) => { if (e.target === uploadModal) uploadModal.classList.remove('open'); });
+function uploadTrackWithProgress(fd, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/tracks');
+        xhr.timeout = 120000;
+
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && typeof onProgress === 'function') {
+            onProgress(Math.round((e.loaded / e.total) * 100));
+          }
+        };
+
+        xhr.onload = () => {
+          let data = {};
+          try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data);
+          } else {
+            reject(new Error(data.error || data.details || `Upload failed (${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Network error during upload. Check your connection and try again.'));
+        xhr.ontimeout = () => reject(new Error('Upload timed out (server may still be waking up). Please try again.'));
+        xhr.send(fd);
+      });
+    }
+
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
-      e.preventDefault(); const file = document.getElementById('audioFile').files[0]; if (!file) return;
-      const fd = new FormData(); fd.append('audio', file);
-      const cov = document.getElementById('coverFile').files[0]; if (cov) fd.append('cover', cov);
-      const title = document.getElementById('titleField').value.trim(), artist = document.getElementById('artistField').value.trim();
-      if (title) fd.append('title', title); if (artist) fd.append('artist', artist);
-      statusEl.textContent = 'Uploading...'; uploadSubmitBtn.disabled = true;
+      e.preventDefault();
+      const file = document.getElementById('audioFile').files[0];
+      if (!file) return;
+
+      const fd = new FormData();
+      fd.append('audio', file);
+      const cov = document.getElementById('coverFile').files[0];
+      if (cov) fd.append('cover', cov);
+      const title = document.getElementById('titleField').value.trim();
+      const artist = document.getElementById('artistField').value.trim();
+      if (title) fd.append('title', title);
+      if (artist) fd.append('artist', artist);
+
+      statusEl.textContent = 'Uploading... 0%';
+      uploadSubmitBtn.disabled = true;
+
       try {
-        const res = await fetch('/api/tracks', { method: 'POST', body: fd }), data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Upload failed');
-        document.getElementById('uploadForm').reset(); statusEl.textContent = ''; uploadModal.classList.remove('open'); await initLibrary();
-      } catch (err) { statusEl.textContent = err.message || 'Upload failed'; } finally { uploadSubmitBtn.disabled = false; }
+        const data = await uploadTrackWithProgress(fd, (pct) => {
+          statusEl.textContent = pct < 100 ? `Uploading... ${pct}%` : 'Processing on server...';
+        });
+
+        await initLibrary();
+        document.getElementById('uploadForm').reset();
+
+        if (data.duplicate) {
+          statusEl.textContent = 'Track already exists in your library.';
+        } else {
+          statusEl.textContent = '';
+          uploadModal.classList.remove('open');
+        }
+      } catch (err) {
+        statusEl.textContent = err.message || 'Upload failed';
+      } finally {
+        uploadSubmitBtn.disabled = false;
+      }
     });
 
     async function initLibrary() {
