@@ -29,7 +29,6 @@ feelthemusi.com
 Key Features Across Music Apps
 Streaming and offline playback: Listen to music online or download for offline use.
 Curated playlists and recommendations: Personalized suggestions based on listening habits.
-High-quality audio: Options like lossless audio and spatial sound.
 Cross-device compatibility: Play music on phones, tablets, computers, smart TVs, and smart speakers.
 Social and interactive features: Share playlists, follow artists, and discover live performances.
 Subscription Options
