@@ -60,9 +60,21 @@ async function initDatabaseSchema() {
         file_path TEXT NOT NULL,
         artwork_path TEXT,
         file_hash VARCHAR(64) UNIQUE,
+        size_bytes BIGINT NOT NULL DEFAULT 0,
+        duration DOUBLE PRECISION,
         is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
+    `);
+
+    await pool.query(`
+      ALTER TABLE tracks
+      ADD COLUMN IF NOT EXISTS size_bytes BIGINT NOT NULL DEFAULT 0;
+    `);
+
+    await pool.query(`
+      ALTER TABLE tracks
+      ADD COLUMN IF NOT EXISTS duration DOUBLE PRECISION;
     `);
 
     await pool.query(`
@@ -131,7 +143,7 @@ async function uploadToBucket(objectPath, buffer, contentType) {
   return data.publicUrl;
 }
 
-// Extract the object key inside harmony-tracks from a public URL or raw object path
+// Extract the object key inside harmony_ from a public URL or raw object path
 function extractBucketObjectPath(fileUrlOrPath) {
   if (!fileUrlOrPath || typeof fileUrlOrPath !== 'string') {
     return null;
@@ -175,6 +187,7 @@ app.post(
 
     try {
       const fileHash = getBufferSha256(audioFile.buffer);
+      const sizeBytes = Number(audioFile.size) || audioFile.buffer.length || 0;
 
       const existing = await pool.query(
         'SELECT * FROM tracks WHERE file_hash = $1 LIMIT 1',
@@ -198,6 +211,7 @@ app.post(
       let artist = req.body.artist?.trim() || 'Unknown Artist';
       let artworkBuffer = coverUpload?.buffer || null;
       let artworkMime = coverUpload?.mimetype || null;
+      let durationSeconds = null;
 
       try {
         const { parseBuffer, selectCover } = await import('music-metadata');
@@ -211,6 +225,11 @@ app.post(
 
         title = req.body.title?.trim() || parsedTitle || cleanedFilename || 'Untitled Track';
         artist = req.body.artist?.trim() || parsedArtist || 'Unknown Artist';
+
+        const rawDuration = metadata.format?.duration;
+        if (typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration > 0) {
+          durationSeconds = Number(rawDuration.toFixed(2));
+        }
 
         if (!artworkBuffer) {
           const cover = selectCover(metadata.common?.picture);
@@ -257,8 +276,8 @@ app.post(
       }
 
       const insertSql = `
-        INSERT INTO tracks (title, artist, file_path, artwork_path, file_hash)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO tracks (title, artist, file_path, artwork_path, file_hash, size_bytes, duration)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         RETURNING *
       `;
       const { rows } = await pool.query(insertSql, [
@@ -267,6 +286,8 @@ app.post(
         audioPublicUrl,
         artworkPublicUrl,
         fileHash,
+        sizeBytes,
+        durationSeconds,
       ]);
 
       return res.status(201).json({
@@ -290,6 +311,7 @@ app.post(
     }
   }
 );
+
 // Get all tracks
 app.get('/api/tracks', async (req, res) => {
   try {

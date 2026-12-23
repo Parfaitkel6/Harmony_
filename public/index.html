@@ -879,8 +879,9 @@
         source.connect(normCompressor); normCompressor.connect(normMakeupGain); normMakeupGain.connect(fadeGain); fadeGain.connect(analyser); analyser.connect(audioCtx.destination);
         freqData = new Uint8Array(analyser.frequencyBinCount);
         webAudioReady = true;
-        applySettings();
-      } catch { webAudioReady = false; }
+      } catch (err) {
+        console.warn('Web Audio initialization failed:', err);
+      }
     }
 
     function fitCanvas(canvas) {
